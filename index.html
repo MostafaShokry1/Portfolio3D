@@ -698,7 +698,7 @@ function noiseTile() {
 }
 
 const INK = '#1d1a16';
-const INK_SOFT = '#4a423a';
+const INK_SOFT = '#332d25';
 const GOLD = '#9a7736';
 const RULE = 'rgba(90,74,52,.42)';
 
@@ -718,19 +718,19 @@ function wrapLines(ctx, text, maxWidth) {
 }
 
 function drawPaperBase(ctx, side) {
-  ctx.fillStyle = '#f7f0e3';
+  ctx.fillStyle = '#fbf6ec';
   ctx.fillRect(0, 0, PAGE_W, PAGE_H);
   // warm top light
   const g = ctx.createLinearGradient(0, 0, 0, PAGE_H);
-  g.addColorStop(0, 'rgba(255,252,244,.85)');
-  g.addColorStop(0.55, 'rgba(250,242,228,.35)');
-  g.addColorStop(1, 'rgba(226,212,190,.35)');
+  g.addColorStop(0, 'rgba(255,253,247,.85)');
+  g.addColorStop(0.55, 'rgba(253,247,236,.28)');
+  g.addColorStop(1, 'rgba(236,224,204,.20)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, PAGE_W, PAGE_H);
   // spine shadow
   const spine = ctx.createLinearGradient(side === 'right' ? 0 : PAGE_W, 0, side === 'right' ? 150 : PAGE_W - 150, 0);
-  spine.addColorStop(0, 'rgba(52,38,22,.30)');
-  spine.addColorStop(0.45, 'rgba(70,52,32,.10)');
+  spine.addColorStop(0, 'rgba(52,38,22,.20)');
+  spine.addColorStop(0.45, 'rgba(70,52,32,.06)');
   spine.addColorStop(1, 'rgba(70,52,32,0)');
   ctx.fillStyle = spine;
   ctx.fillRect(0, 0, PAGE_W, PAGE_H);
@@ -1016,6 +1016,7 @@ function renderPageCanvas(page, pageIndex) {
 
 function pageBlocks(page, idx) {
   const B = [];
+  const TYPE = 1.15;
   switch (page.kind) {
     case 'inner':
       B.push({ t: 'spacer', h: 300 });
@@ -1133,6 +1134,9 @@ function pageBlocks(page, idx) {
       B.push({ t: 'spacer', h: 60 });
       B.push({ t: 'centered', text: '© 2026 MOSTAFA AHMED ABDELAZIZ', size: 14, mono: true, color: 'rgba(120,100,70,.9)', track: '3px' });
       break;
+  }
+  for (const b of B) {
+    if (b.size && (b.t === 'para' || b.t === 'small' || b.t === 'bullets' || b.t === 'list')) b.size = Math.round(b.size * TYPE);
   }
   return B;
 }
@@ -1814,13 +1818,13 @@ function createBook() {
       insideCover.visible = false;
       leftPage.material.map = lt;
       leftPage.material.emissiveMap = lt;
-      leftPage.material.emissiveIntensity = 0.24;
+      leftPage.material.emissiveIntensity = 0.30;
       leftPage.material.needsUpdate = true;
     }
     if (rt) {
       rightPage.material.map = rt;
       rightPage.material.emissiveMap = rt;
-      rightPage.material.emissiveIntensity = 0.24;
+      rightPage.material.emissiveIntensity = 0.30;
       rightPage.material.needsUpdate = true;
     }
     // stack heights follow how far we are through the book
@@ -1832,7 +1836,7 @@ function createBook() {
     rightStack.position.z = 0.005;
   }
 
-  function startFlip(dir, duration = 0.85) {
+  function startFlip(dir, duration = 1.05) {
     if (state.flip) return false;
     const k = state.spread;
     const next = clamp(k + dir, 0, spreads - 1);
@@ -2111,10 +2115,14 @@ function setState(next) {
   ui.letterbox.classList.toggle('show', next === 'intro' || next === 'opening' || next === 'closing');
 }
 
+let lastLabel = '';
 function updateSpreadLabel() {
-  ui.spreadLabel.textContent = portrait
+  const next = portrait
     ? `${viewPage + 1} / ${PAGES.length}`
     : `${book.state.spread + 1} / ${book.spreads}`;
+  if (next === lastLabel) return;
+  lastLabel = next;
+  ui.spreadLabel.textContent = next;
 }
 
 function goToReading() {
@@ -2127,18 +2135,18 @@ function goToReading() {
   const fromPose = { ...BOOK_POSE.desk };
   const toPose = { ...BOOK_POSE.reading };
 
-  tween(0.9, (e) => {
+  tween(1.45, (e) => {
     const p = { ...fromPose };
     p.x = lerp(fromPose.x, toPose.x, e * 0.35);
     p.y = lerp(fromPose.y, toPose.y, e) + Math.sin(e * Math.PI) * 0.08;
     p.z = lerp(fromPose.z, toPose.z, e * 0.4);
     p.rx = lerp(fromPose.rx, toPose.rx, e * 0.5);
     applyBookPose(p);
-  }, easeInOutCubic);
+  }, easeInOutQuint);
 
-  setTimeout(() => book.openCover(), 260);
+  setTimeout(() => book.openCover(), 300);
 
-  tween(2.0, (e) => {
+  tween(1.75, (e) => {
     const p = { ...fromPose };
     p.x = lerp(fromPose.x, toPose.x, clamp(e * 1.6, 0, 1));
     p.y = lerp(fromPose.y, toPose.y, easeInOutCubic(clamp((e - 0.05) / 0.95, 0, 1))) + Math.sin(clamp(e * 1.2, 0, 1) * Math.PI) * 0.07;
@@ -2324,6 +2332,7 @@ function animate() {
 
   updateTweens(dt);
   if (book) book.update(dt);
+  if (ui && ui.spreadLabel && state === 'reading') updateSpreadLabel();
   if (roomRefs) updateRoom(roomRefs, dt, t0);
 
   // pointer easing

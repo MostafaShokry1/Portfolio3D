@@ -1990,6 +1990,8 @@ const pointer = { x: 0, y: 0, tx: 0, ty: 0 };
 const cam = { pos: new THREE.Vector3(), target: new THREE.Vector3() };
 const camBase = { pos: new THREE.Vector3(), target: new THREE.Vector3() };
 let state = 'intro';
+let portrait = false;
+let viewPage = 0;
 let readingLight;
 let lowPower = false;
 
@@ -1998,19 +2000,47 @@ const POSE = {
   room: { pos: new THREE.Vector3(0.78, 1.95, 1.38), target: new THREE.Vector3(-0.02, 0.85, -0.45) },
 };
 
-// The reading camera frames the open book whatever the viewport shape is,
-// so a portrait phone shows the whole spread instead of a close-up of one page.
+// Reading camera. Wide screens frame the whole spread; portrait screens frame
+// one page at a time, because a spread squeezed into a phone is unreadable.
+function pageCenterX(pageIndex) {
+  return pageIndex % 2 === 0 ? -BK.pageW / 2 : BK.pageW / 2;
+}
+
 function RP() {
-  const target = new THREE.Vector3(0, 1.25, 0.25);
-  const dir = new THREE.Vector3(0, 0.35, 1.35).normalize();
   const vfov = (camera.fov * Math.PI) / 180;
+  const tanV = Math.tan(vfov / 2);
+  const tanH = tanV * camera.aspect;
+  const dir = new THREE.Vector3(0, 0.35, 1.35).normalize();
+
+  if (portrait) {
+    const target = new THREE.Vector3(pageCenterX(viewPage), 1.25, 0.25);
+    const distH = (BK.pageW / 2) / tanH;
+    const distV = (BK.pageH / 2) / tanV;
+    const dist = Math.max(distH * 1.16, distV * 0.98);
+    return { pos: target.clone().add(dir.multiplyScalar(dist)), target };
+  }
+
+  const target = new THREE.Vector3(0, 1.25, 0.25);
   const bookW = BK.pageW * 2 * 1.06;
   const bookH = BK.pageH * 1.12;
-  const distV = (bookH / 2) / Math.tan(vfov / 2);
-  const hfov = 2 * Math.atan(Math.tan(vfov / 2) * camera.aspect);
-  const distH = (bookW / 2) / Math.tan(hfov / 2);
+  const distV = (bookH / 2) / tanV;
+  const distH = (bookW / 2) / tanH;
   const dist = Math.max(distV, distH) * 1.06;
   return { pos: target.clone().add(dir.multiplyScalar(dist)), target };
+}
+
+function updateOrientation() {
+  portrait = window.innerWidth / window.innerHeight < 0.92;
+}
+
+// glide the camera from one page to the next without turning a leaf
+function panToPage(dur = 0.55) {
+  const from = { pos: camBase.pos.clone(), target: camBase.target.clone() };
+  const to = RP();
+  tween(dur, (e) => {
+    camBase.pos.lerpVectors(from.pos, to.pos, e);
+    camBase.target.lerpVectors(from.target, to.target, e);
+  }, easeInOutCubic);
 }
 
 const BOOK_POSE = {
@@ -2044,6 +2074,7 @@ function initThree() {
 
   camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.05, 40);
 
+  updateOrientation();
   roomRefs = buildRoom(scene);
   book = createBook();
   scene.add(book.group);
@@ -2053,6 +2084,17 @@ function initThree() {
   readingLight.position.set(0, 1.78, 0.72);
   scene.add(readingLight);
 
+  window.__dbg = () => {
+    const out = { pos: camera.position.toArray().map((v) => +v.toFixed(3)), target: camBase.target.toArray().map((v) => +v.toFixed(3)), aspect: +camera.aspect.toFixed(3), portrait, viewPage, spread: book.state.spread, ndc: [] };
+    for (const x of [-BK.pageW, 0, BK.pageW]) {
+      for (const y of [-BK.pageH / 2, BK.pageH / 2]) {
+        const v = new THREE.Vector3(x, y, 0).applyEuler(new THREE.Euler(BOOK_POSE.reading.rx, 0, 0)).add(new THREE.Vector3(0, 1.25, 0.25));
+        v.project(camera);
+        out.ndc.push([x, y, +v.x.toFixed(3), +v.y.toFixed(3)]);
+      }
+    }
+    return out;
+  };
   cam.pos.copy(POSE.intro.pos);
   cam.target.copy(POSE.intro.target);
   clock = new THREE.Clock();
@@ -2070,7 +2112,9 @@ function setState(next) {
 }
 
 function updateSpreadLabel() {
-  ui.spreadLabel.textContent = `${book.state.spread + 1} / ${book.spreads}`;
+  ui.spreadLabel.textContent = portrait
+    ? `${viewPage + 1} / ${PAGES.length}`
+    : `${book.state.spread + 1} / ${book.spreads}`;
 }
 
 function goToReading() {
@@ -2134,16 +2178,43 @@ function closeBook() {
   }, easeInOutQuint, () => {
     book.applySpread(0);
     book.group.rotation.y = 0;
+    viewPage = 0;
     setState('room');
   });
 }
 
 function nextPage() {
   if (state !== 'reading' || book.isFlipping()) return;
+  if (portrait) {
+    if (viewPage >= PAGES.length - 1) return;
+    if (viewPage % 2 === 0) {
+      viewPage += 1;
+      panToPage();
+      updateSpreadLabel();
+    } else if (book.startFlip(1)) {
+      viewPage += 1;
+      panToPage();
+      updateSpreadLabel();
+    }
+    return;
+  }
   if (book.startFlip(1)) updateSpreadLabel();
 }
 function prevPage() {
   if (state !== 'reading' || book.isFlipping()) return;
+  if (portrait) {
+    if (viewPage <= 0) return;
+    if (viewPage % 2 === 1) {
+      viewPage -= 1;
+      panToPage();
+      updateSpreadLabel();
+    } else if (book.startFlip(-1)) {
+      viewPage -= 1;
+      panToPage();
+      updateSpreadLabel();
+    }
+    return;
+  }
   if (book.startFlip(-1)) updateSpreadLabel();
 }
 
@@ -2233,6 +2304,7 @@ ui.close.addEventListener('click', closeBook);
 /* ---------------- resize ---------------- */
 function onResize() {
   if (!renderer) return;
+  updateOrientation();
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
@@ -2337,6 +2409,7 @@ async function boot() {
   } else if (params.get('view') === 'book' && params.get('instant') === '1') {
     ui.intro.classList.add('gone');
     book.applySpread(Number(params.get('p') || 1));
+    viewPage = Math.min(PAGES.length - 1, Number(params.get('p') || 1) * 2);
     book.snapCover(-Math.PI);
     applyBookPose(BOOK_POSE.reading);
     readingLight.intensity = 2.4;
@@ -2347,6 +2420,14 @@ async function boot() {
     camera.lookAt(RP().target);
     setState('reading');
     updateSpreadLabel();
+    if (params.get('dbg') === '1') setTimeout(() => {
+      const d = window.__dbg();
+      document.body.setAttribute('data-dbg', JSON.stringify(d));
+      const el = document.createElement('div');
+      el.style.cssText = 'position:fixed;left:0;top:0;z-index:999;background:#fff;color:#000;font:11px monospace;padding:4px;white-space:pre;max-width:100%';
+      el.textContent = `w=${innerWidth} h=${innerHeight} aspect=${d.aspect} portrait=${d.portrait}\npos=${d.pos} tgt=${d.target}\nndc=${d.ndc.map((n) => n[2] + ',' + n[3]).join(' | ')}`;
+      document.body.appendChild(el);
+    }, 1200);
   } else if (params.get('view') === 'book') {
     ui.intro.classList.add('gone');
     setState('room');

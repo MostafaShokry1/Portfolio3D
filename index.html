@@ -2121,6 +2121,8 @@ function goToReading() {
   if (state !== 'room' || !book) return;
   setState('opening');
   ui.hint.classList.remove('show');
+  // on a phone the book opens at the title page; page 1 is the blank inside cover
+  viewPage = portrait ? 1 : 0;
 
   const fromPose = { ...BOOK_POSE.desk };
   const toPose = { ...BOOK_POSE.reading };
@@ -2203,7 +2205,7 @@ function nextPage() {
 function prevPage() {
   if (state !== 'reading' || book.isFlipping()) return;
   if (portrait) {
-    if (viewPage <= 0) return;
+    if (viewPage <= 1) return;
     if (viewPage % 2 === 1) {
       viewPage -= 1;
       panToPage();

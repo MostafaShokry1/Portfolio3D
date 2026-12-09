@@ -1885,7 +1885,8 @@ function createBook() {
   const insideTex = pageTexture(0);
   const insideMat = new THREE.MeshStandardMaterial({
     map: insideTex, roughness: 0.94, side: THREE.BackSide,
-    emissive: 0xffffff, emissiveMap: insideTex, emissiveIntensity: 0.10,
+    emissive: 0xffffff, emissiveMap: insideTex, emissiveIntensity: 0.05,
+    envMapIntensity: 0.3,
   });
   insideMat.map = insideTex.clone();
   insideMat.map.needsUpdate = true;
@@ -2620,4 +2621,4 @@ boot();
 
 </script>
 </body>
-  </html>
+    </html>

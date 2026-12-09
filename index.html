@@ -1996,8 +1996,22 @@ let lowPower = false;
 const POSE = {
   intro: { pos: new THREE.Vector3(1.85, 2.3, 2.65), target: new THREE.Vector3(0.0, 0.9, -0.5) },
   room: { pos: new THREE.Vector3(0.78, 1.95, 1.38), target: new THREE.Vector3(-0.02, 0.85, -0.45) },
-  reading: { pos: new THREE.Vector3(0, 1.6, 1.6), target: new THREE.Vector3(0, 1.25, 0.25) },
 };
+
+// The reading camera frames the open book whatever the viewport shape is,
+// so a portrait phone shows the whole spread instead of a close-up of one page.
+function RP() {
+  const target = new THREE.Vector3(0, 1.25, 0.25);
+  const dir = new THREE.Vector3(0, 0.35, 1.35).normalize();
+  const vfov = (camera.fov * Math.PI) / 180;
+  const bookW = BK.pageW * 2 * 1.06;
+  const bookH = BK.pageH * 1.12;
+  const distV = (bookH / 2) / Math.tan(vfov / 2);
+  const hfov = 2 * Math.atan(Math.tan(vfov / 2) * camera.aspect);
+  const distH = (bookW / 2) / Math.tan(hfov / 2);
+  const dist = Math.max(distV, distH) * 1.06;
+  return { pos: target.clone().add(dir.multiplyScalar(dist)), target };
+}
 
 const BOOK_POSE = {
   desk: { x: -0.29, y: ROOM.deskY + 0.018, z: -0.33, rx: -Math.PI / 2 + 0.02 },
@@ -2087,8 +2101,8 @@ function goToReading() {
     applyBookPose(p);
     readingLight.intensity = e * 2.4;
     roomRefs.lampScale = 1 - e * 0.55;
-    camBase.pos.lerpVectors(POSE.room.pos, POSE.reading.pos, e);
-    camBase.target.lerpVectors(POSE.room.target, POSE.reading.target, e);
+    camBase.pos.lerpVectors(POSE.room.pos, RP().pos, e);
+    camBase.target.lerpVectors(POSE.room.target, RP().target, e);
   }, easeInOutQuint, () => {
     setState('reading');
     updateSpreadLabel();
@@ -2115,8 +2129,8 @@ function closeBook() {
     applyBookPose(p);
     readingLight.intensity = (1 - e) * 2.4;
     roomRefs.lampScale = 0.45 + e * 0.55;
-    camBase.pos.lerpVectors(POSE.reading.pos, POSE.room.pos, e);
-    camBase.target.lerpVectors(POSE.reading.target, POSE.room.target, e);
+    camBase.pos.lerpVectors(RP().pos, POSE.room.pos, e);
+    camBase.target.lerpVectors(RP().target, POSE.room.target, e);
   }, easeInOutQuint, () => {
     book.applySpread(0);
     book.group.rotation.y = 0;
@@ -2327,10 +2341,10 @@ async function boot() {
     applyBookPose(BOOK_POSE.reading);
     readingLight.intensity = 2.4;
     roomRefs.lampScale = 0.45;
-    camBase.pos.copy(POSE.reading.pos);
-    camBase.target.copy(POSE.reading.target);
-    camera.position.copy(POSE.reading.pos);
-    camera.lookAt(POSE.reading.target);
+    camBase.pos.copy(RP().pos);
+    camBase.target.copy(RP().target);
+    camera.position.copy(RP().pos);
+    camera.lookAt(RP().target);
     setState('reading');
     updateSpreadLabel();
   } else if (params.get('view') === 'book') {

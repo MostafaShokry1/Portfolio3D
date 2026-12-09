@@ -2118,9 +2118,8 @@ function pageCenterX(pageIndex) {
 }
 
 function RP() {
-  // the window can change size during load without a resize event reaching us,
-  // so re-read the viewport here instead of trusting the boot-time flag
-  portrait = window.innerWidth / window.innerHeight < 0.92;
+  // re-read the canvas on every framing call instead of trusting a boot-time flag
+  updateOrientation();
   const dir = new THREE.Vector3(0, 0.35, 1.35).normalize();
   const target = portrait
     ? new THREE.Vector3(pageCenterX(viewPage), 1.25, 0.25)
@@ -2142,7 +2141,7 @@ function RP() {
   // solve the camera distance that just fits those corners inside the frame
   const limX = portrait ? 0.95 : 0.93;
   const limY = portrait ? 0.88 : 0.80;
-  const asp = window.innerWidth / Math.max(1, window.innerHeight);
+  const asp = canvasAspect().aspect;
   camera.aspect = asp;
   const probe = new THREE.PerspectiveCamera(camera.fov, asp, 0.01, 100);
   const fits = (dist) => {
@@ -2152,6 +2151,8 @@ function RP() {
     probe.updateProjectionMatrix();
     let over = 0;
     for (const p of pts) {
+      const v = p.clone().applyMatrix4(probe.matrixWorldInverse);
+      if (v.z > -0.05) { over = 99; break; }   // behind the camera: not a fit
       const q = p.clone().project(probe);
       over = Math.max(over, Math.abs(q.x) / limX, Math.abs(q.y) / limY);
     }
@@ -2166,8 +2167,18 @@ function RP() {
   return { pos: target.clone().addScaledVector(dir, hi * zoom), target };
 }
 
+function canvasAspect() {
+  const el = renderer && renderer.domElement;
+  const w = el && el.clientWidth ? el.clientWidth : window.innerWidth;
+  const h = el && el.clientHeight ? el.clientHeight : window.innerHeight;
+  return { w, h, aspect: w / Math.max(1, h) };
+}
+
 function updateOrientation() {
-  portrait = window.innerWidth / window.innerHeight < 0.92;
+  // decide from the canvas the book is actually drawn into, so a window that
+  // resizes during load, a rotated phone or a zoomed tab all land on the right
+  // layout instead of whatever the first paint guessed
+  portrait = canvasAspect().aspect < 0.92;
 }
 
 // glide the camera from one page to the next without turning a leaf
@@ -2178,6 +2189,65 @@ function panToPage(dur = 0.55) {
     camBase.pos.lerpVectors(from.pos, to.pos, e);
     camBase.target.lerpVectors(from.target, to.target, e);
   }, easeInOutCubic);
+}
+
+// The room pose is hand-composed for a wide frame. On a tall screen that
+// composition crops the book, so portrait gets its own fit: frame the closed
+// book together with the lamp and the mug, then pick the distance that keeps
+// all of them inside the frame with a margin.
+const ROOM_DIR = new THREE.Vector3(0.50, 1.18, 1.22).normalize();
+const ROOM_TARGET = new THREE.Vector3(0.03, 0.88, -0.30);
+
+function roomFitPoints() {
+  // corners of the closed book as it lies on the desk, worked out from the pose
+  // rather than read off the scene graph (a stray NaN in a child geometry would
+  // poison the whole box and quietly give a camera that sits on the desk)
+  const bp = BOOK_POSE.desk;
+  const pad = BK.coverPad || 0.012;
+  const hw = BK.pageW + pad;
+  const hh = BK.pageH + pad;
+  const m = new THREE.Matrix4().compose(
+    new THREE.Vector3(bp.x, bp.y, bp.z),
+    new THREE.Quaternion().setFromEuler(new THREE.Euler(bp.rx, 0, 0)),
+    new THREE.Vector3(1, 1, 1)
+  );
+  const pts = [];
+  for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [0, 0.045]) {
+    pts.push(new THREE.Vector3(sx * hw, sy * hh, sz).applyMatrix4(m));
+  }
+  pts.push(new THREE.Vector3(-0.82, 1.24, -0.3)); // lamp shade
+  pts.push(new THREE.Vector3(0.93, 0.85, 0.2));   // mug rim
+  return pts;
+}
+
+function roomPose() {
+  updateOrientation();
+  if (!portrait) return { pos: POSE.room.pos.clone(), target: POSE.room.target.clone() };
+  const target = ROOM_TARGET.clone();
+  const pts = roomFitPoints();
+  const asp = canvasAspect().aspect;
+  const probe = new THREE.PerspectiveCamera(camera.fov, asp, 0.01, 100);
+  const limX = 0.90, limY = 0.90;
+  const fits = (dist) => {
+    probe.position.copy(target).addScaledVector(ROOM_DIR, dist);
+    probe.lookAt(target);
+    probe.updateMatrixWorld();
+    probe.updateProjectionMatrix();
+    let over = 0;
+    for (const p of pts) {
+      const v = p.clone().applyMatrix4(probe.matrixWorldInverse);
+      if (v.z > -0.05) { over = 99; break; }   // behind the camera: not a fit
+      const q = p.clone().project(probe);
+      over = Math.max(over, Math.abs(q.x) / limX, Math.abs(q.y) / limY);
+    }
+    return over;
+  };
+  let lo = 0.4, hi = 8.0;
+  for (let i = 0; i < 26; i++) {
+    const mid = (lo + hi) / 2;
+    if (fits(mid) > 1) lo = mid; else hi = mid;
+  }
+  return { pos: target.clone().addScaledVector(ROOM_DIR, hi), target };
 }
 
 const BOOK_POSE = {
@@ -2316,8 +2386,9 @@ function closeBook() {
     applyBookPose(p);
     readingLight.intensity = (1 - e) * 0.95;
     roomRefs.lampScale = 0.45 + e * 0.55;
-    camBase.pos.lerpVectors(RP().pos, POSE.room.pos, e);
-    camBase.target.lerpVectors(RP().target, POSE.room.target, e);
+    const rp = roomPose();
+    camBase.pos.lerpVectors(RP().pos, rp.pos, e);
+    camBase.target.lerpVectors(RP().target, rp.target, e);
   }, easeInOutQuint, () => {
     book.applySpread(0);
     book.group.rotation.y = 0;
@@ -2429,11 +2500,12 @@ function enterRoom() {
   if (state !== 'intro') return;
   setState('room');
   ui.intro.classList.add('gone');
+  const rp = roomPose();
   camBase.pos.copy(POSE.intro.pos);
   camBase.target.copy(POSE.intro.target);
   tween(1.8, (e) => {
-    camBase.pos.lerpVectors(POSE.intro.pos, POSE.room.pos, e);
-    camBase.target.lerpVectors(POSE.intro.target, POSE.room.target, e);
+    camBase.pos.lerpVectors(POSE.intro.pos, rp.pos, e);
+    camBase.target.lerpVectors(POSE.intro.target, rp.target, e);
   }, easeInOutQuint, () => {
     ui.hint.classList.add('show');
   });
@@ -2447,13 +2519,23 @@ ui.close.addEventListener('click', closeBook);
 /* ---------------- resize ---------------- */
 function onResize() {
   if (!renderer) return;
-  updateOrientation();
-  camera.aspect = window.innerWidth / window.innerHeight;
-  camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, lowPower ? 1.35 : 2));
+  updateOrientation();
+  camera.aspect = canvasAspect().aspect;
+  camera.updateProjectionMatrix();
+  if (state === 'room') {
+    const p = roomPose();
+    camBase.pos.copy(p.pos);
+    camBase.target.copy(p.target);
+  } else if (state === 'reading') {
+    const p = RP();
+    camBase.pos.copy(p.pos);
+    camBase.target.copy(p.target);
+  }
 }
 window.addEventListener('resize', onResize);
+window.addEventListener('orientationchange', () => setTimeout(onResize, 120));
 
 /* ---------------- loop ---------------- */
 let t0 = 0;
@@ -2543,15 +2625,23 @@ async function boot() {
   if (params.get('view') === 'read') {
     ui.intro.classList.add('gone');
     setState('room');
-    camBase.pos.copy(POSE.room.pos);
-    camBase.target.copy(POSE.room.target);
+    const rp = roomPose();
+    camBase.pos.copy(rp.pos);
+    camBase.target.copy(rp.target);
     setTimeout(goToReading, 60);
   } else if (params.get('view') === 'room') {
     ui.intro.classList.add('gone');
     setState('room');
-    camBase.pos.copy(POSE.room.pos);
-    camBase.target.copy(POSE.room.target);
+    const rp = roomPose();
+    camBase.pos.copy(rp.pos);
+    camBase.target.copy(rp.target);
     ui.hint.classList.add('show');
+    if (params.get('dbg') === '1') {
+      const el = document.createElement('div');
+      el.style.cssText = 'position:fixed;left:0;top:0;z-index:999;background:#fff;color:#000;font:13px monospace;padding:6px;white-space:pre';
+      el.textContent = JSON.stringify(Object.assign({ p: portrait, a: canvasAspect(), pos: rp.pos.toArray().map(v=>+v.toFixed(2)), tgt: rp.target.toArray().map(v=>+v.toFixed(2)) }, window.__fitDbg || {}), null, 1);
+      document.body.appendChild(el);
+    }
   } else if (params.get('view') === 'book' && params.get('instant') === '1') {
     ui.intro.classList.add('gone');
     book.applySpread(Number(params.get('p') || 1));
@@ -2577,8 +2667,9 @@ async function boot() {
   } else if (params.get('view') === 'book') {
     ui.intro.classList.add('gone');
     setState('room');
-    camBase.pos.copy(POSE.room.pos);
-    camBase.target.copy(POSE.room.target);
+    const rp = roomPose();
+    camBase.pos.copy(rp.pos);
+    camBase.target.copy(rp.target);
     book.applySpread(Number(params.get('p') || 1));
     setTimeout(goToReading, 60);
   } else {
@@ -2621,4 +2712,4 @@ boot();
 
 </script>
 </body>
-    </html>
+  </html>

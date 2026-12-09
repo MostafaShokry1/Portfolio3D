@@ -2117,6 +2117,9 @@ function pageCenterX(pageIndex) {
 }
 
 function RP() {
+  // the window can change size during load without a resize event reaching us,
+  // so re-read the viewport here instead of trusting the boot-time flag
+  portrait = window.innerWidth / window.innerHeight < 0.92;
   const dir = new THREE.Vector3(0, 0.35, 1.35).normalize();
   const target = portrait
     ? new THREE.Vector3(pageCenterX(viewPage), 1.25, 0.25)
@@ -2617,4 +2620,4 @@ boot();
 
 </script>
 </body>
-</html>
+  </html>

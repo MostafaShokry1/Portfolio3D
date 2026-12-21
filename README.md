@@ -1,11 +1,11 @@
-# Portfolio3D
+# Portfolio
 
-Personal portfolio for **Mostafa Ahmed Abdelaziz** — full-stack developer.
+Personal site for **Mostafa Ahmed Abdelaziz**, full-stack developer.
 
-A single-file site: dark aurora background, a live WebGL gem with orbital rings and a
-particle field (three.js from a CDN, with a CSS fallback when WebGL is unavailable),
-gradient type, glass cards and scroll reveals. No build step — `index.html` is the site.
+**Live:** https://mostafashokry1.github.io/Portfolio3D/
 
-Live: https://mostafashokry1.github.io/Portfolio3D/
+A single-file site with a dark theme, a WebGL gem that follows the mouse (three.js from a CDN, with a CSS fallback when WebGL is unavailable), glass cards and scroll reveals. No build step: `index.html` is the site.
 
-`Mostafa_Ahmed_Abdelaziz_CV.pdf` is the downloadable CV offered on the page.
+- `index.html` holds the markup, styles and script
+- `Mostafa_Ahmed_Abdelaziz_CV.pdf` is the CV offered on the page
+- `.nojekyll` keeps GitHub Pages from running Jekyll
